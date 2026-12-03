@@ -1,22 +1,9 @@
-// Auto-detect if node:sqlite requires --experimental-sqlite flag (e.g. Node 22.x)
-try {
-  require('node:sqlite');
-} catch (err) {
-  if (err && err.code === 'ERR_UNKNOWN_BUILTIN_MODULE' && !process.env._SQLITE_RESPAWNED) {
-    const { spawn } = require('node:child_process');
-    const child = spawn(process.execPath, ['--experimental-sqlite', ...process.argv.slice(1)], {
-      stdio: 'inherit',
-      env: { ...process.env, _SQLITE_RESPAWNED: '1' }
-    });
-    child.on('exit', (code) => process.exit(code || 0));
-    return;
-  }
-}
+// NOTE: The application now uses Supabase as the data layer.
+// The old SQLite auto‑respawn logic has been removed.
 
 const express = require('express');
 const path = require('path');
 const apiRoutes = require('./server/routes');
-const { cleanExpiredSessions } = require('./server/auth');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -36,6 +23,15 @@ app.use((req, res, next) => {
 // Mount API routes
 app.use('/api', apiRoutes);
 
+// Expose Supabase env vars to the admin page (only anon key!)
+app.get('/supabase-config.js', (req, res) => {
+  res.type('application/javascript');
+  res.send(`
+    window.__SUPABASE_URL = "${process.env.SUPABASE_URL}";
+    window.__SUPABASE_ANON_KEY = "${process.env.SUPABASE_ANON_KEY}";
+  `);
+});
+
 // Static assets
 app.use('/Assets', express.static(path.join(__dirname, 'Assets')));
 app.use('/Styles', express.static(path.join(__dirname, 'Styles')));
@@ -43,40 +39,21 @@ app.use('/Scripts', express.static(path.join(__dirname, 'Scripts')));
 app.use('/Pages', express.static(path.join(__dirname, 'Pages')));
 
 // Friendly HTML URL routes
-app.get('/', (req, res) => {
+app.get(['/', '/index', '/index.html'], (req, res) => {
   res.sendFile(path.join(__dirname, 'Pages', 'index.html'));
 });
 
-app.get('/about', (req, res) => {
+app.get(['/about', '/about.html', '/crew'], (req, res) => {
   res.sendFile(path.join(__dirname, 'Pages', 'about.html'));
 });
 
-app.get('/crew', (req, res) => {
-  res.sendFile(path.join(__dirname, 'Pages', 'about.html'));
-});
-
-app.get('/contact', (req, res) => {
+app.get(['/contact', '/contact.html', '/join'], (req, res) => {
   res.sendFile(path.join(__dirname, 'Pages', 'contact.html'));
 });
 
-app.get('/join', (req, res) => {
-  res.sendFile(path.join(__dirname, 'Pages', 'contact.html'));
-});
-
-app.get('/admin', (req, res) => {
+app.get(['/admin', '/admin.html', '/Admin.html'], (req, res) => {
   res.sendFile(path.join(__dirname, 'Pages', 'Admin.html'));
 });
-
-// Periodic session cleanup (every 1 hour)
-if (require.main === module) {
-  setInterval(() => {
-    try {
-      cleanExpiredSessions();
-    } catch (err) {
-      console.error('Session cleanup error:', err);
-    }
-  }, 60 * 60 * 1000);
-}
 
 // Global Error Handler
 app.use((err, req, res, next) => {
@@ -88,10 +65,13 @@ app.use((err, req, res, next) => {
 if (require.main === module) {
   const server = app.listen(PORT, () => {
     console.log(`===============================================`);
-    console.log(`🚀 E90 Social Club Full-Stack Server Running`);
-    console.log(`🌐 Public Website: http://localhost:${PORT}`);
-    console.log(`🛡️  Admin Panel:   http://localhost:${PORT}/admin`);
-    console.log(`🔑 Admin Login:    admin / admin123`);
+    console.log(`E90 Social Club Full-Stack Server Running`);
+    console.log(`Public Website: http://localhost:${PORT}`);
+    console.log(`Public Website: http://localhost:${PORT}/index`);
+    console.log(`Admin Panel:   http://localhost:${PORT}/admin`);
+    console.log(`About:   http://localhost:${PORT}/about`);
+    console.log(`Contact Panel:   http://localhost:${PORT}/contact`);
+    console.log(`Admin Login:    admin / admin123`);
     console.log(`===============================================`);
   });
 

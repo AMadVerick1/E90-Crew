@@ -10,12 +10,12 @@
 
   <!-- Navigation -->
   <header class="nav" id="nav">
-    <a href="index.html" class="nav__logo">E<span>90</span></a>
+    <a href="/" class="nav__logo">E<span>90</span></a>
     <nav class="nav__links">
-      <a href="index.html" class="nav__link nav__link--active">Home</a>
-      <a href="about.html" class="nav__link">Crew</a>
-      <a href="contact.html" class="nav__link">Join</a>
-      <a href="Admin.html" class="nav__link" style="opacity: 0.6;">Admin</a>
+      <a href="/" class="nav__link nav__link--active">Home</a>
+      <a href="/about" class="nav__link">Crew</a>
+      <a href="/contact" class="nav__link">Join</a>
+      <!-- <a href="/admin" class="nav__link" style="opacity: 0.6;">Admin</a> -->
     </nav>
   </header>
 
@@ -26,11 +26,27 @@
       <h1 class="hero__title" id="home-hero-title">BMW E90 Social Club</h1>
       <p class="hero__subtitle" id="home-hero-subtitle">Sharing the Good Vibes</p>
       <div style="display:flex; justify-content:center; gap:1rem;">
-        <a href="contact.html" class="btn-primary">Join the Convoy</a>
-        <a href="about.html" class="btn-primary" style="background:transparent; color:#fff; border:1px solid rgba(255,255,255,0.2); box-shadow:none;">Explore Crew</a>
+        <a href="/contact" class="btn-primary">Join the Convoy</a>
+        <a href="/about" class="btn-primary" style="background:transparent; color:#fff; border:1px solid rgba(255,255,255,0.2); box-shadow:none;">Explore Crew</a>
       </div>
     </div>
   </div>
+
+  <!-- Hero Section (dynamic) -->
+  <!-- <section class="hero-container">
+    <div class="hero fade-in">
+      <div class="hero__eyebrow">Johannesburg, South Africa</div>
+      <h1 class="hero__title" id="hero_title"></h1>               <!-- filled by loadSiteContent
+      <p class="hero__subtitle" id="hero_subtitle"></p>           <!-- filled by loadSiteContent
+      <div style="display:flex; justify-content:center; gap:1rem;">
+        <a href="/contact" class="btn-primary">Join the Convoy</a>
+        <a href="/about" class="btn-primary"
+           style="background:transparent; color:#fff; border:1px solid rgba(255,255,255,0.2); box-shadow:none;">
+          Explore Crew
+        </a>
+      </div>
+    </div>
+  </section> -->
 
   <!-- The Crew Section -->
   <section class="the-crew-container fade-in">
@@ -41,7 +57,7 @@
         From an idea to a community driven by a common goal: celebrating the spirit, timeless aesthetic, and pure driving dynamics of the BMW E90 3 Series.
       </p>
       <div style="margin-top: 1.8rem;">
-        <a href="about.html" style="color:var(--blue); font-size:0.8rem; text-decoration:none; font-family:'Orbitron',sans-serif; letter-spacing:1px; text-transform:uppercase;">
+        <a href="/about" style="color:var(--blue); font-size:0.8rem; text-decoration:none; font-family:'Orbitron',sans-serif; letter-spacing:1px; text-transform:uppercase;">
           Read Our Full Story →
         </a>
       </div>
@@ -62,23 +78,22 @@
     </div>
   </section>
 
-  <!-- Featured Upcoming Events Section -->
+  <!-- Featured Events (preview) -->
   <section class="featured-events fade-in">
     <div class="featured-events__header">
       <div>
         <div class="section-label">Lock In Your Spot</div>
-        <h2 style="font-family:'Orbitron',sans-serif; font-size:2rem; text-transform:uppercase;">Upcoming Convoys</h2>
+        <h2 style="font-family:'Orbitron',sans-serif; font-size:2rem; text-transform:uppercase;">
+          Upcoming Convoys
+        </h2>
       </div>
-      <a href="about.html" style="color:var(--blue); font-size:0.8rem; text-decoration:none; font-family:'Orbitron',sans-serif; letter-spacing:1px; text-transform:uppercase;">
+      <a href="/about" style="color:var(--blue); font-size:0.8rem; text-decoration:none;
+        font-family:'Orbitron',sans-serif; letter-spacing:1px; text-transform:uppercase;">
         View All Events →
       </a>
     </div>
-
     <div class="events-home-grid" id="home-events-grid">
-      <!-- Dynamically populated from backend -->
-      <div style="grid-column: 1/-1; text-align: center; color: var(--muted); padding: 2rem;">
-        Loading live upcoming convoys…
-      </div>
+      <!-- Filled by loadEvents({preview:true}) -->
     </div>
   </section>
 
@@ -90,7 +105,7 @@
       <p class="invitational-cta__description" id="home-cta-desc">
         Whether you daily a 320d, open the taps on an inline-six 330i, push boost in a 335i, or rev out a V8 M3 — you have a home with us.
       </p>
-      <a href="contact.html" class="btn-primary">Become a Member</a>
+      <a href="/contact" class="btn-primary">Become a Member</a>
     </div>
   </section>
 
@@ -101,10 +116,10 @@
     </div>
     <p style="color:#777; font-size:0.8rem; margin-bottom:1.5rem;">Johannesburg, South Africa • Sharing the Good Vibes</p>
     <div style="display:flex; justify-content:center; gap:1.5rem; font-size:0.75rem; text-transform:uppercase; letter-spacing:1px;">
-      <a href="index.html" style="color:#888; text-decoration:none;">Home</a>
-      <a href="about.html" style="color:#888; text-decoration:none;">Crew</a>
-      <a href="contact.html" style="color:#888; text-decoration:none;">Join</a>
-      <a href="Admin.html" style="color:#00aaff; text-decoration:none;">Admin Portal</a>
+      <a href="/" style="color:#888; text-decoration:none;">Home</a>
+      <a href="/about" style="color:#888; text-decoration:none;">Crew</a>
+      <a href="/contact" style="color:#888; text-decoration:none;">Join</a>
+      <a href="/admin" style="color:#00aaff; text-decoration:none;">Admin Portal</a>
     </div>
   </footer>
 

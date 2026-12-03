@@ -22,7 +22,7 @@ async function apiFetch(endpoint, options = {}) {
   const token = localStorage.getItem('e90_token');
   const headers = {
     'Content-Type': 'application/json',
-    ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...(options.headers || {})
   };
 
@@ -30,7 +30,7 @@ async function apiFetch(endpoint, options = {}) {
     const res = await fetch(`${API_BASE}${endpoint}`, { credentials: 'include', ...options, headers });
     if (res.status === 401) {
       currentUser = null;
-      document.getElementById('login-overlay').classList.remove('hidden');
+      document.getElementById('login-overlay')?.classList.remove('hidden');
       throw new Error('Authentication required');
     }
     const data = await res.json();
@@ -52,10 +52,10 @@ async function checkAuth() {
     const res = await apiFetch('/auth/me');
     currentUser = res.user;
     updateUserUI();
-    document.getElementById('login-overlay').classList.add('hidden');
+    document.getElementById('login-overlay')?.classList.add('hidden');
     fetchAllData();
   } catch (err) {
-    document.getElementById('login-overlay').classList.remove('hidden');
+    document.getElementById('login-overlay')?.classList.remove('hidden');
   }
 }
 
@@ -63,7 +63,7 @@ async function handleLoginSubmit(e) {
   e.preventDefault();
   const errorEl = document.getElementById('login-error');
   const btn = document.getElementById('login-submit-btn');
-  const username = document.getElementById('login-username').value.trim();
+  const email = document.getElementById('login-username').value.trim();
   const password = document.getElementById('login-password').value;
 
   errorEl.style.display = 'none';
@@ -75,7 +75,7 @@ async function handleLoginSubmit(e) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
-      body: JSON.stringify({ username, password })
+      body: JSON.stringify({ email, password })
     });
     const data = await res.json();
 
@@ -88,8 +88,8 @@ async function handleLoginSubmit(e) {
     }
     currentUser = data.user;
     updateUserUI();
-    document.getElementById('login-overlay').classList.add('hidden');
-    toast(`Welcome back, ${currentUser.username}!`);
+    document.getElementById('login-overlay')?.classList.add('hidden');
+    toast(`Welcome back, ${getDisplayName(currentUser)}!`);
     fetchAllData();
   } catch (err) {
     errorEl.textContent = err.message;
@@ -108,16 +108,25 @@ async function handleLogout() {
   }
   localStorage.removeItem('e90_token');
   currentUser = null;
-  document.getElementById('login-overlay').classList.remove('hidden');
+  document.getElementById('login-overlay')?.classList.remove('hidden');
   toast('Logged out successfully');
+}
+
+function getDisplayName(user) {
+  if (!user) return 'Admin';
+  return user.meta?.username || user.username || user.email || 'Admin';
 }
 
 function updateUserUI() {
   if (currentUser) {
-    document.getElementById('sidebar-username').textContent = currentUser.username;
-    document.getElementById('sidebar-avatar').textContent = currentUser.username.slice(0, 3).toUpperCase();
+    const name = getDisplayName(currentUser);
+    document.getElementById('sidebar-username').textContent = name;
+    document.getElementById('sidebar-avatar').textContent = name.slice(0, 3).toUpperCase();
   }
 }
+
+document.getElementById('login-form')?.addEventListener('submit', handleLoginSubmit);
+document.getElementById('logoutBtn')?.addEventListener('click', handleLogout);
 
 // ── DATA FETCHING ───────────────────────────────────────────
 async function fetchAllData() {
@@ -133,8 +142,7 @@ async function fetchAllData() {
 
     db.stats = statsRes;
     db.events = eventsRes.events || [];
-    
-    // Split enquiries by type
+
     const enquiries = enquiriesRes.enquiries || [];
     db.memberships = enquiries.filter(e => e.type === 'membership');
     db.drivers = enquiries.filter(e => e.type === 'driver');
@@ -162,17 +170,19 @@ const pageTitles = {
   general: 'General Enquiries'
 };
 
-document.querySelectorAll('.sidebar__link[data-page]').forEach(btn => {
-  btn.addEventListener('click', () => {
-    const page = btn.dataset.page;
-    document.querySelectorAll('.sidebar__link').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-    document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
-    document.getElementById('page-' + page).classList.add('active');
-    document.getElementById('page-title').textContent = pageTitles[page] || page;
+function activateAdminPage(page) {
+  const targetPage = document.getElementById('page-' + page);
+  if (!targetPage) return;
 
-    // topbar action
-    const topBtn = document.getElementById('topbar-action');
+  document.querySelectorAll('.sidebar__link').forEach(b => {
+    b.classList.toggle('active', b.dataset.page === page);
+  });
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  targetPage.classList.add('active');
+  document.getElementById('page-title').textContent = pageTitles[page] || page;
+
+  const topBtn = document.getElementById('topbar-action');
+  if (topBtn) {
     if (page === 'events') {
       topBtn.style.display = 'flex';
       topBtn.innerHTML = '<svg viewBox="0 0 24 24" style="width:12px;height:12px;stroke:var(--dark);fill:none;stroke-width:2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Add Event';
@@ -183,14 +193,26 @@ document.querySelectorAll('.sidebar__link[data-page]').forEach(btn => {
       topBtn.onclick = saveSiteContent;
     } else {
       topBtn.style.display = 'none';
+      topBtn.onclick = null;
     }
+  }
+}
+
+document.querySelectorAll('.sidebar__link[data-page]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    activateAdminPage(btn.dataset.page);
   });
 });
 
 // Date display
 const dateEl = document.getElementById('today-date');
 if (dateEl) {
-  dateEl.textContent = new Date().toLocaleDateString('en-ZA', { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric' });
+  dateEl.textContent = new Date().toLocaleDateString('en-ZA', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric'
+  });
 }
 
 // ── FORMATTERS & HELPERS ────────────────────────────────────
@@ -236,13 +258,12 @@ function renderDashboard() {
   const newD = db.drivers.filter(x => x.status === 'new').length;
   const newC = db.causes.filter(x => x.status === 'new').length;
   const newG = db.general.filter(x => x.status === 'new').length;
-  
+
   document.getElementById('stat-total').textContent = newM + newD + newC + newG;
   document.getElementById('stat-members').textContent = newM;
   document.getElementById('stat-drivers').textContent = newD;
   document.getElementById('stat-events').textContent = db.events.filter(e => e.is_published).length;
 
-  // Recent enquiries across all categories
   const all = [
     ...db.memberships.map(x => ({ ...x, _category: 'memberships' })),
     ...db.drivers.map(x => ({ ...x, _category: 'drivers' })),
@@ -349,7 +370,7 @@ async function saveEvent() {
   }
 
   try {
-    const res = await apiFetch('/events', {
+    await apiFetch('/events', {
       method: 'POST',
       body: JSON.stringify({ title, type, date, time, location, spots, image_url, is_published, desc })
     });
@@ -469,7 +490,6 @@ function renderSiteContent() {
     if (el) el.value = val || '';
   }
 
-  // Render Vibes
   const vibesGrid = document.getElementById('vibes-admin-grid');
   vibesGrid.innerHTML = db.vibes.map(v => `
     <div class="vibe-manage-card">
@@ -482,7 +502,6 @@ function renderSiteContent() {
     </div>
   `).join('');
 
-  // Render Perks
   const perksList = document.getElementById('perks-admin-list');
   perksList.innerHTML = db.perks.map(p => `
     <div class="perk-item">
@@ -598,6 +617,7 @@ function appRow(r, category) {
         <div class="td-actions">
           ${r.status !== 'approved' ? `<button class="btn-sm success" onclick="event.stopPropagation();updateStatus('${category}','${r.id}','approved')">Approve</button>` : ''}
           ${r.status !== 'declined' ? `<button class="btn-sm danger" onclick="event.stopPropagation();updateStatus('${category}','${r.id}','declined')">Decline</button>` : ''}
+          <button class="btn-sm" onclick="event.stopPropagation();openAppDetail('${category}','${r.id}')">View</button>
         </div>
       </td>
     </tr>
@@ -629,14 +649,14 @@ function renderTable(type) {
 
   const filter = currentFilter[type];
   const query = searchQuery[type];
-  
+
   let rows = db[type] || [];
   if (filter !== 'all') {
     rows = rows.filter(r => r.status === filter);
   }
 
   if (query) {
-    rows = rows.filter(r => 
+    rows = rows.filter(r =>
       (r.name && r.name.toLowerCase().includes(query)) ||
       (r.email && r.email.toLowerCase().includes(query)) ||
       (r.message && r.message.toLowerCase().includes(query))
@@ -745,13 +765,10 @@ function openAppDetail(category, id) {
     </div>
   `;
 
-  // Set notes input
   document.getElementById('app-admin-notes').value = item.admin_notes || '';
-
-  // Setup action buttons
   document.getElementById('modal-approve-btn').onclick = () => updateStatus(category, item.id, 'approved');
   document.getElementById('modal-decline-btn').onclick = () => updateStatus(category, item.id, 'declined');
-  
+
   const pendingBtn = document.getElementById('modal-pending-btn');
   if (category === 'causes' || category === 'general') {
     pendingBtn.style.display = 'block';
@@ -835,4 +852,5 @@ function renderAll() {
 }
 
 // ── INITIALIZATION ──────────────────────────────────────────
+activateAdminPage('dashboard');
 checkAuth();

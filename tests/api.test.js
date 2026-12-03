@@ -1,114 +1,188 @@
+process.env.NODE_ENV = 'test';
 const test = require('node:test');
 const assert = require('node:assert');
-const { db, hashPassword } = require('../server/db');
-const { authenticateUser, createSession, deleteSession, getUserBySessionToken } = require('../server/auth');
+const { supabase, supabaseAdmin, resetMockData } = require('./supabaseMock').install();
+const { extractToken, requireAuth, requireAdmin } = require('../server/authSupabase');
 
-test('Database tables exist and have seeded data', () => {
-  const users = db.prepare('SELECT count(*) as c FROM users;').get().c;
-  assert.ok(users >= 1, 'Should have at least 1 user');
-
-  const events = db.prepare('SELECT count(*) as c FROM events;').get().c;
-  assert.ok(events >= 3, 'Should have initial events');
-
-  const enquiries = db.prepare('SELECT count(*) as c FROM enquiries;').get().c;
-  assert.ok(enquiries >= 10, 'Should have initial enquiries');
-
-  const vibes = db.prepare('SELECT count(*) as c FROM vibes;').get().c;
-  assert.ok(vibes >= 4, 'Should have vibes');
-
-  const perks = db.prepare('SELECT count(*) as c FROM perks;').get().c;
-  assert.ok(perks >= 4, 'Should have perks');
-
-  const content = db.prepare('SELECT count(*) as c FROM site_content;').get().c;
-  assert.ok(content >= 10, 'Should have site content');
+test.beforeEach(() => {
+  resetMockData();
 });
 
-test('Authentication: valid and invalid credentials', () => {
-  const valid = authenticateUser('admin', 'admin123');
-  assert.ok(valid, 'admin / admin123 should authenticate');
-  assert.strictEqual(valid.username, 'admin');
+test('Supabase tables have expected seeded data', async () => {
+  const { data: events, error: evErr } = await supabase.from('events').select('*');
+  assert.strictEqual(evErr, null);
+  assert.ok(events.length >= 3, 'Should have initial events');
 
-  const invalid = authenticateUser('admin', 'wrongpass');
-  assert.strictEqual(invalid, null, 'wrong password should fail');
+  const { data: enquiries, error: enqErr } = await supabase.from('enquiries').select('*');
+  assert.strictEqual(enqErr, null);
+  assert.ok(enquiries.length >= 10, 'Should have initial enquiries');
 
-  const nonexistent = authenticateUser('nobody', 'admin123');
-  assert.strictEqual(nonexistent, null, 'nonexistent user should fail');
+  const { data: vibes, error: vErr } = await supabase.from('vibes').select('*');
+  assert.strictEqual(vErr, null);
+  assert.ok(vibes.length >= 4, 'Should have vibes');
+
+  const { data: perks, error: pErr } = await supabase.from('perks').select('*');
+  assert.strictEqual(pErr, null);
+  assert.ok(perks.length >= 4, 'Should have perks');
+
+  const { data: content, error: cErr } = await supabase.from('site_content').select('*');
+  assert.strictEqual(cErr, null);
+  assert.ok(content.length >= 10, 'Should have site content');
 });
 
-test('Session creation, retrieval, and deletion', () => {
-  const user = authenticateUser('admin', 'admin123');
-  const session = createSession(user.id);
-  assert.ok(session.token, 'Should return token');
+test('Supabase Auth: valid and invalid credentials', async () => {
+  const { data: valid, error: validErr } = await supabase.auth.signInWithPassword({
+    email: 'admin@e90crew.local',
+    password: 'admin123',
+  });
+  assert.strictEqual(validErr, null);
+  assert.ok(valid.session.access_token, 'Should return access token');
+  assert.strictEqual(valid.user.user_metadata.role, 'admin');
 
-  const found = getUserBySessionToken(session.token);
-  assert.ok(found, 'Should find user by token');
-  assert.strictEqual(found.username, 'admin');
+  const { data: invalid, error: invalidErr } = await supabase.auth.signInWithPassword({
+    email: 'admin@e90crew.local',
+    password: 'wrongpass',
+  });
+  assert.ok(invalidErr, 'Wrong password should return error');
+  assert.strictEqual(invalid.session, null);
 
-  deleteSession(session.token);
-  const afterDelete = getUserBySessionToken(session.token);
-  assert.strictEqual(afterDelete, null, 'Deleted session should be null');
+  const { data: nonexistent, error: nonErr } = await supabase.auth.signInWithPassword({
+    email: 'nobody@e90crew.local',
+    password: 'admin123',
+  });
+  assert.ok(nonErr, 'Nonexistent user should return error');
+  assert.strictEqual(nonexistent.session, null);
 });
 
-test('Events: Insert, Read, Update, Delete', () => {
-  const insert = db.prepare(`
-    INSERT INTO events (title, type, date, location, spots, desc, is_published)
-    VALUES (?, ?, ?, ?, ?, ?, 1);
-  `).run('Test Track Day', 'track', '2026-11-01', 'Kyalami', 50, 'Test event desc');
+test('Auth middleware: token extraction, requireAuth, and requireAdmin', async () => {
+  assert.strictEqual(
+    extractToken({ headers: { authorization: 'Bearer abc.def.ghi' } }),
+    'abc.def.ghi'
+  );
+  assert.strictEqual(
+    extractToken({ headers: { cookie: 'other=1; e90_session=cookie-tok' } }),
+    'cookie-tok'
+  );
 
-  const eventId = insert.lastInsertRowid;
-  assert.ok(eventId > 0);
+  const { data: memberLogin } = await supabase.auth.signInWithPassword({
+    email: 'member@e90crew.local',
+    password: 'member123',
+  });
 
-  const event = db.prepare('SELECT * FROM events WHERE id = ?;').get(eventId);
-  assert.strictEqual(event.title, 'Test Track Day');
-  assert.strictEqual(event.spots, 50);
+  // Member passes requireAuth
+  let nextCalled = false;
+  const memberReq = { headers: { authorization: `Bearer ${memberLogin.session.access_token}` } };
+  const dummyRes = {
+    statusCode: 200,
+    body: null,
+    status(c) { this.statusCode = c; return this; },
+    json(b) { this.body = b; return this; },
+  };
+  await requireAuth(memberReq, dummyRes, () => { nextCalled = true; });
+  assert.strictEqual(nextCalled, true);
+  assert.strictEqual(memberReq.user.email, 'member@e90crew.local');
 
-  // Update
-  db.prepare('UPDATE events SET spots = 45 WHERE id = ?;').run(eventId);
-  const updated = db.prepare('SELECT spots FROM events WHERE id = ?;').get(eventId);
+  // Member is rejected by requireAdmin (403)
+  let adminNextCalled = false;
+  const adminRes = {
+    statusCode: 200,
+    body: null,
+    status(c) { this.statusCode = c; return this; },
+    json(b) { this.body = b; return this; },
+  };
+  await requireAdmin(memberReq, adminRes, () => { adminNextCalled = true; });
+  assert.strictEqual(adminNextCalled, false);
+  assert.strictEqual(adminRes.statusCode, 403);
+});
+
+test('Events: Insert, Read, Update, Delete via Supabase', async () => {
+  const { data: inserted, error: insErr } = await supabaseAdmin
+    .from('events')
+    .insert({
+      title: 'Test Track Day',
+      type: 'track',
+      date: '2026-11-01',
+      location: 'Kyalami',
+      spots: 50,
+      desc: 'Test event desc',
+      is_published: true,
+    })
+    .select()
+    .single();
+
+  assert.strictEqual(insErr, null);
+  assert.ok(inserted.id > 0);
+  assert.strictEqual(inserted.title, 'Test Track Day');
+  assert.strictEqual(inserted.spots, 50);
+
+  const { data: updated, error: updErr } = await supabaseAdmin
+    .from('events')
+    .update({ spots: 45 })
+    .eq('id', inserted.id)
+    .select()
+    .single();
+  assert.strictEqual(updErr, null);
   assert.strictEqual(updated.spots, 45);
 
-  // Delete
-  db.prepare('DELETE FROM events WHERE id = ?;').run(eventId);
-  const deleted = db.prepare('SELECT * FROM events WHERE id = ?;').get(eventId);
-  assert.strictEqual(deleted, undefined);
+  const { error: delErr } = await supabaseAdmin.from('events').delete().eq('id', inserted.id);
+  assert.strictEqual(delErr, null);
+
+  const { data: afterDelete } = await supabase.from('events').select('*').eq('id', inserted.id).single();
+  assert.strictEqual(afterDelete, null);
 });
 
-test('Enquiries: Insert (Receive & Store), Update Status, Delete', () => {
-  const insert = db.prepare(`
-    INSERT INTO enquiries (type, name, email, message, status)
-    VALUES ('membership', 'John Wick', 'wick@continental.com', 'I drive a black E90 335i.', 'new');
-  `).run();
+test('Enquiries: Insert, Update Status, Delete via Supabase', async () => {
+  const { data: inserted, error: insErr } = await supabaseAdmin
+    .from('enquiries')
+    .insert({
+      type: 'membership',
+      name: 'John Wick',
+      email: 'wick@continental.com',
+      message: 'I drive a black E90 335i.',
+      status: 'new',
+    })
+    .select()
+    .single();
 
-  const id = insert.lastInsertRowid;
-  assert.ok(id > 0);
+  assert.strictEqual(insErr, null);
+  assert.ok(inserted.id > 0);
+  assert.strictEqual(inserted.name, 'John Wick');
+  assert.strictEqual(inserted.status, 'new');
 
-  const enquiry = db.prepare('SELECT * FROM enquiries WHERE id = ?;').get(id);
-  assert.strictEqual(enquiry.name, 'John Wick');
-  assert.strictEqual(enquiry.status, 'new');
-
-  // Admin approves enquiry
-  db.prepare("UPDATE enquiries SET status = 'approved', admin_notes = 'Verified BMW owner' WHERE id = ?;").run(id);
-  const updated = db.prepare('SELECT * FROM enquiries WHERE id = ?;').get(id);
+  const { data: updated, error: updErr } = await supabaseAdmin
+    .from('enquiries')
+    .update({ status: 'approved', admin_notes: 'Verified BMW owner' })
+    .eq('id', inserted.id)
+    .select()
+    .single();
+  assert.strictEqual(updErr, null);
   assert.strictEqual(updated.status, 'approved');
   assert.strictEqual(updated.admin_notes, 'Verified BMW owner');
 
-  // Clean up
-  db.prepare('DELETE FROM enquiries WHERE id = ?;').run(id);
-  const afterDelete = db.prepare('SELECT * FROM enquiries WHERE id = ?;').get(id);
-  assert.strictEqual(afterDelete, undefined);
+  await supabaseAdmin.from('enquiries').delete().eq('id', inserted.id);
+  const { data: afterDelete } = await supabase.from('enquiries').select('*').eq('id', inserted.id).single();
+  assert.strictEqual(afterDelete, null);
 });
 
-test('Site Content: Read and Update', () => {
-  const original = db.prepare("SELECT value FROM site_content WHERE key = 'hero_title';").get().value;
-  assert.ok(original);
+test('Site Content: Read and Upsert via Supabase', async () => {
+  const { data: original } = await supabase
+    .from('site_content')
+    .select('value')
+    .eq('key', 'hero_title')
+    .single();
+  assert.ok(original.value);
 
-  db.prepare(`
-    INSERT INTO site_content (key, value) VALUES ('test_key', 'test_value')
-    ON CONFLICT(key) DO UPDATE SET value = excluded.value;
-  `).run();
+  const { error: upsertErr } = await supabaseAdmin
+    .from('site_content')
+    .upsert({ key: 'test_key', value: 'test_value' }, { onConflict: 'key' });
+  assert.strictEqual(upsertErr, null);
 
-  const testVal = db.prepare("SELECT value FROM site_content WHERE key = 'test_key';").get().value;
-  assert.strictEqual(testVal, 'test_value');
+  const { data: testVal } = await supabase
+    .from('site_content')
+    .select('value')
+    .eq('key', 'test_key')
+    .single();
+  assert.strictEqual(testVal.value, 'test_value');
 
-  db.prepare("DELETE FROM site_content WHERE key = 'test_key';").run();
+  await supabaseAdmin.from('site_content').delete().eq('key', 'test_key');
 });

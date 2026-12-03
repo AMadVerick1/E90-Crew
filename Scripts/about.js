@@ -163,7 +163,7 @@ async function loadLiveEvents() {
             <span style="font-size: 0.72rem; color: #00aaff; font-family: 'Orbitron', sans-serif;">
               ${ev.spots ? `${ev.spots} SPOTS` : "OPEN CONVOY"}
             </span>
-            <a href="contact.html" style="font-size: 0.75rem; color: #fff; text-decoration: none; border-bottom: 1px solid #00aaff; padding-bottom: 2px; text-transform: uppercase; letter-spacing: 1px;">
+            <a href="/contact" style="font-size: 0.75rem; color: #fff; text-decoration: none; border-bottom: 1px solid #00aaff; padding-bottom: 2px; text-transform: uppercase; letter-spacing: 1px;">
               Join Convoy →
             </a>
           </div>

@@ -1,13 +1,18 @@
+process.env.NODE_ENV = 'test';
 const test = require('node:test');
 const assert = require('node:assert');
+const fs = require('node:fs');
 const { EventEmitter } = require('node:events');
+const { supabase, supabaseAdmin, resetMockData } = require('./supabaseMock').install();
 const app = require('../server');
-const { db } = require('../server/db');
-const { createSession } = require('../server/auth');
+
+test.beforeEach(() => {
+  resetMockData();
+});
 
 // Helper to simulate HTTP requests directly through Express application
 function simulateRequest(options) {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve) => {
     const req = new EventEmitter();
     req.method = options.method || 'GET';
     req.url = options.url || '/';
@@ -42,6 +47,11 @@ function simulateRequest(options) {
       bodyData = data;
       res.emit('finish');
     };
+    res.sendFile = (filePath) => {
+      res.setHeader('content-type', 'text/html');
+      bodyData = fs.readFileSync(filePath, 'utf8');
+      res.emit('finish');
+    };
     res.json = (obj) => {
       res.setHeader('content-type', 'application/json');
       bodyData = JSON.stringify(obj);
@@ -50,7 +60,7 @@ function simulateRequest(options) {
 
     res.on('finish', () => {
       let parsed = bodyData;
-      if (typeof bodyData === 'string' && bodyData.startsWith('{') || bodyData.startsWith('[')) {
+      if (typeof bodyData === 'string' && (bodyData.startsWith('{') || bodyData.startsWith('['))) {
         try { parsed = JSON.parse(bodyData); } catch (e) {}
       }
       resolve({ status: res.statusCode, body: parsed, headers: res._headers });
@@ -72,6 +82,7 @@ test('Route: GET /api/events returns published events', async () => {
   assert.strictEqual(res.status, 200);
   assert.ok(Array.isArray(res.body.events));
   assert.ok(res.body.events.length >= 3);
+  assert.ok(res.body.events.every(ev => ev.is_published === true));
 });
 
 test('Route: POST /api/enquiries submits a public enquiry', async () => {
@@ -79,86 +90,154 @@ test('Route: POST /api/enquiries submits a public enquiry', async () => {
     type: 'membership',
     name: 'Sarah Connor',
     email: 'sarah@resistance.org',
-    message: 'Looking to join the weekend breakfast run.'
+    message: 'Looking to join the weekend breakfast run.',
   };
 
   const res = await simulateRequest({
     method: 'POST',
     url: '/api/enquiries',
     headers: { 'content-type': 'application/json' },
-    body: payload
+    body: payload,
   });
 
   assert.strictEqual(res.status, 201);
   assert.strictEqual(res.body.success, true);
   assert.ok(res.body.enquiry.id);
 
-  // Verify stored in DB
-  const inDb = db.prepare('SELECT * FROM enquiries WHERE id = ?;').get(res.body.enquiry.id);
+  // Verify stored in Supabase
+  const { data: inDb } = await supabase
+    .from('enquiries')
+    .select('*')
+    .eq('id', res.body.enquiry.id)
+    .single();
   assert.strictEqual(inDb.name, 'Sarah Connor');
   assert.strictEqual(inDb.status, 'new');
-
-  // Clean up
-  db.prepare('DELETE FROM enquiries WHERE id = ?;').run(res.body.enquiry.id);
 });
 
 test('Route: POST /api/auth/login and access protected /api/stats', async () => {
-  // 1. Login
   const loginRes = await simulateRequest({
     method: 'POST',
     url: '/api/auth/login',
-    body: { username: 'admin', password: 'admin123' }
+    body: { email: 'admin@e90crew.local', password: 'admin123' },
   });
 
   assert.strictEqual(loginRes.status, 200);
   assert.ok(loginRes.body.token);
+  assert.strictEqual(loginRes.body.user.role, 'admin');
   const token = loginRes.body.token;
 
-  // 2. Access stats with token
   const statsRes = await simulateRequest({
     url: '/api/stats',
-    headers: { 'authorization': `Bearer ${token}` }
+    headers: { authorization: `Bearer ${token}` },
   });
 
   assert.strictEqual(statsRes.status, 200);
   assert.ok(statsRes.body.totalEnquiries >= 10);
   assert.ok(statsRes.body.eventsCount >= 3);
 
-  // 3. Unauthorized access should fail (401)
   const unauthRes = await simulateRequest({ url: '/api/stats' });
   assert.strictEqual(unauthRes.status, 401);
 });
 
-test('Route: Admin can update enquiry status and delete it', async () => {
-  const adminUser = db.prepare("SELECT id FROM users WHERE username = 'admin';").get();
-  const session = createSession(adminUser.id);
+test('Route: Admin can list enquiries, update status, and delete it', async () => {
+  const { data: loginData } = await supabase.auth.signInWithPassword({
+    email: 'admin@e90crew.local',
+    password: 'admin123',
+  });
+  const token = loginData.session.access_token;
 
-  // Create temporary enquiry
-  const ins = db.prepare(`
-    INSERT INTO enquiries (type, name, email, message, status)
-    VALUES ('driver', 'Toretto', 'dom@fast.com', 'Quarter mile at a time', 'new');
-  `).run();
-  const id = ins.lastInsertRowid;
+  const { data: created } = await supabaseAdmin
+    .from('enquiries')
+    .insert({
+      type: 'driver',
+      name: 'Toretto',
+      email: 'dom@fast.com',
+      message: 'Quarter mile at a time',
+      status: 'new',
+    })
+    .select()
+    .single();
 
-  // Update status to approved
+  const listRes = await simulateRequest({
+    url: '/api/enquiries?type=drivers',
+    headers: { authorization: `Bearer ${token}` },
+  });
+  assert.strictEqual(listRes.status, 200);
+  assert.ok(Array.isArray(listRes.body.enquiries));
+  assert.ok(Array.isArray(listRes.body.counts));
+
   const patchRes = await simulateRequest({
     method: 'PATCH',
-    url: `/api/enquiries/${id}/status`,
-    headers: { 'authorization': `Bearer ${session.token}` },
-    body: { status: 'approved', admin_notes: 'Crew captain' }
+    url: `/api/enquiries/${created.id}/status`,
+    headers: { authorization: `Bearer ${token}` },
+    body: { status: 'approved', admin_notes: 'Crew captain' },
   });
 
   assert.strictEqual(patchRes.status, 200);
   assert.strictEqual(patchRes.body.enquiry.status, 'approved');
 
-  // Delete enquiry
   const delRes = await simulateRequest({
     method: 'DELETE',
-    url: `/api/enquiries/${id}`,
-    headers: { 'authorization': `Bearer ${session.token}` }
+    url: `/api/enquiries/${created.id}`,
+    headers: { authorization: `Bearer ${token}` },
   });
 
   assert.strictEqual(delRes.status, 200);
-  const check = db.prepare('SELECT * FROM enquiries WHERE id = ?;').get(id);
-  assert.strictEqual(check, undefined);
+  const { data: check } = await supabase.from('enquiries').select('*').eq('id', created.id).single();
+  assert.strictEqual(check, null);
+});
+
+test('Route: Admin-only routes enforce role checks', async () => {
+  const { data: memberLogin } = await supabase.auth.signInWithPassword({
+    email: 'member@e90crew.local',
+    password: 'member123',
+  });
+  const { data: adminLogin } = await supabase.auth.signInWithPassword({
+    email: 'admin@e90crew.local',
+    password: 'admin123',
+  });
+
+  const unauthRes = await simulateRequest({
+    method: 'PUT',
+    url: '/api/content/site',
+    body: { hero_title: 'Hijacked' },
+  });
+  assert.strictEqual(unauthRes.status, 401);
+
+  const memberRes = await simulateRequest({
+    method: 'PUT',
+    url: '/api/content/site',
+    headers: { authorization: `Bearer ${memberLogin.session.access_token}` },
+    body: { hero_title: 'Member Edit' },
+  });
+  assert.strictEqual(memberRes.status, 403);
+
+  const adminRes = await simulateRequest({
+    method: 'PUT',
+    url: '/api/content/site',
+    headers: { authorization: `Bearer ${adminLogin.session.access_token}` },
+    body: { hero_title: 'Updated E90 Crew' },
+  });
+  assert.strictEqual(adminRes.status, 200);
+  assert.strictEqual(adminRes.body.content.hero_title, 'Updated E90 Crew');
+});
+
+test('Navigation: all page routes serve HTML with working root-relative links', async () => {
+  const routes = ['/', '/index', '/index.html', '/about', '/about.html', '/crew', '/contact', '/contact.html', '/join', '/admin', '/admin.html', '/Admin.html'];
+  for (const route of routes) {
+    const res = await simulateRequest({ url: route });
+    assert.strictEqual(res.status, 200, `Expected 200 for ${route}, got ${res.status}`);
+    assert.ok(res.body.includes('<!doctype html>'), `Expected HTML document for ${route}`);
+  }
+
+  for (const publicRoute of ['/', '/about', '/contact']) {
+    const res = await simulateRequest({ url: publicRoute });
+    assert.ok(!res.body.includes('href="index.html"'), `${publicRoute} should not use broken relative index.html link`);
+    assert.ok(!res.body.includes('href="about.html"'), `${publicRoute} should not use broken relative about.html link`);
+    assert.ok(!res.body.includes('href="contact.html"'), `${publicRoute} should not use broken relative contact.html link`);
+    assert.ok(!res.body.includes('href="Admin.html"'), `${publicRoute} should not use broken relative Admin.html link`);
+    assert.ok(res.body.includes('href="/"'), `${publicRoute} should link to /`);
+    assert.ok(res.body.includes('href="/about"'), `${publicRoute} should link to /about`);
+    assert.ok(res.body.includes('href="/contact"'), `${publicRoute} should link to /contact`);
+  }
 });

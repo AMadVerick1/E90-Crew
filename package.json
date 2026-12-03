@@ -4,9 +4,9 @@
   "description": "Full-stack web application for E90 Social Club with admin CRUD and enquiry management",
   "main": "server.js",
   "scripts": {
-    "start": "node --experimental-sqlite server.js",
-    "dev": "node --experimental-sqlite --watch server.js",
-    "test": "node --experimental-sqlite --test"
+    "start": "node server.js",
+    "dev": "node server.js",
+    "test": "node --test"
   },
   "repository": {
     "type": "git",
@@ -24,6 +24,7 @@
   "license": "ISC",
   "dependencies": {
     "@supabase/supabase-js": "^2.119.0",
+    "dotenv": "^16.6.1",
     "express": "^4.22.3"
   }
 }
